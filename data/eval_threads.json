@@ -1,0 +1,89 @@
+[
+ {
+  "subject": "Sync fails after upgrade",
+  "description": "Sync stopped working after we upgraded to 5.2.",
+  "events": [
+   "I reinstalled the app, no change.",
+   "I created a new access token, still failing.",
+   "It affects 4 tablets in the front office.",
+   "Checking in, any update?",
+   "Restarted the router too. Still broken, and we need this by Friday."
+  ],
+  "facts": [
+   [
+    "5.2"
+   ],
+   [
+    "reinstall"
+   ],
+   [
+    "token"
+   ],
+   [
+    "router"
+   ],
+   [
+    "friday"
+   ]
+  ]
+ },
+ {
+  "subject": "Double charge",
+  "description": "I was charged twice on 3 March.",
+  "events": [
+   "The amount is 49 dollars each.",
+   "My bank says both charges have settled.",
+   "I sent the bank statement yesterday.",
+   "Please do not cancel my subscription while you fix this."
+  ],
+  "facts": [
+   [
+    "twice",
+    "double",
+    "two"
+   ],
+   [
+    "49"
+   ],
+   [
+    "settled"
+   ],
+   [
+    "statement"
+   ],
+   [
+    "cancel"
+   ]
+  ]
+ },
+ {
+  "subject": "Hub offline",
+  "description": "Our hub shows error 503.",
+  "events": [
+   "It started after firmware 2.1.",
+   "We power-cycled it, no luck.",
+   "It works for five minutes then fails again.",
+   "We are in the Pune store and someone is on site until 6pm."
+  ],
+  "facts": [
+   [
+    "503"
+   ],
+   [
+    "2.1"
+   ],
+   [
+    "power"
+   ],
+   [
+    "five minutes",
+    "5 minutes"
+   ],
+   [
+    "6pm",
+    "6 pm",
+    "18:00"
+   ]
+  ]
+ }
+]

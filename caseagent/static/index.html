@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Case Management Agent</title>
+<style>
+:root{--line:#e5e7eb;--muted:#6b7280;--brand:#4f46e5}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,sans-serif;color:#111827;background:#f9fafb}
+header{background:#0f172a;color:#fff;padding:10px 16px;display:flex;gap:16px;align-items:center}
+header b{font-size:16px}header span{color:#a5b4fc}header button{margin-left:auto}
+main{display:grid;grid-template-columns:270px 1fr 400px;height:calc(100vh - 50px)}
+section{overflow:auto;padding:12px;border-right:1px solid var(--line)}
+h3{font-size:12px;text-transform:uppercase;color:var(--muted);margin:16px 0 6px}
+.card{background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:8px}
+.case{cursor:pointer}.case.on{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand)}
+.muted{color:var(--muted);font-size:12px}
+.tag{display:inline-block;border-radius:99px;background:#eef2ff;padding:0 8px;font-size:12px;margin:2px 4px 0 0}
+.tag.warn{background:#fee2e2;color:#991b1b}.tag.ai{background:#f3e8ff;color:#6b21a8}
+pre{white-space:pre-wrap;font:inherit;margin:4px 0}
+button,select,input,textarea{font:inherit;border:1px solid #d1d5db;border-radius:6px;padding:5px 9px;background:#fff}
+button{cursor:pointer}button.go{background:var(--brand);color:#fff;border-color:var(--brand)}
+textarea,input.wide{width:100%;margin:4px 0}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:4px 0}
+table{width:100%;border-collapse:collapse;font-size:12px}td{border-top:1px solid var(--line);padding:3px 4px;vertical-align:top}
+</style></head><body>
+<header><b>Case Management Agent</b><span id="mode"></span><button id="metricsBtn">Metrics</button></header>
+<main>
+<section><button class="go" id="newBtn">+ New case</button><div id="list"></div></section>
+<section id="case"><p class="muted">Pick a case.</p></section>
+<section id="panel"></section>
+</main>
+<script>
+let opts, current=null, view='case', lastKey='';
+const answers={}; // Assist replies survive redraws
+const $=s=>document.querySelector(s);
+// All text goes in through textContent, so customer content can never run as HTML.
+function el(tag,attrs={},...kids){const n=document.createElement(tag);
+  for(const[k,v]of Object.entries(attrs)){if(k.startsWith('on'))n[k]=v;else if(k==='class')n.className=v;else if(v!==false&&v!=null)n.setAttribute(k,v)}
+  n.append(...kids.filter(x=>x!=null&&x!==false));return n}
+const select=(values,value,onchange)=>{const s=el('select',{},...values.map(v=>el('option',{value:v},v)));s.value=value??'';if(onchange)s.onchange=()=>onchange(s.value);return s};
+async function api(path,body){const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
+  const d=await r.json();if(!r.ok)throw new Error(d.error);return d}
+async function act(path,body){try{await api(path,body)}catch(e){
+  if(e.message.startsWith('Please review')&&confirm(e.message+'\n\nSend anyway?'))return act(path,{...body,confirm_issues:true});
+  alert(e.message)}lastKey='';refresh()}
+const due=t=>{if(!t)return'';const m=Math.round((t-Date.now()/1000)/60);return m<0?'SLA overdue '+(-m)+'m':m<120?'SLA '+m+'m':'SLA '+Math.round(m/60)+'h'};
+
+async function refresh(){
+  const cases=await api('/api/cases');
+  $('#list').replaceChildren(...cases.map(c=>el('div',{class:'card case'+(c.id===current?' on':''),onclick:()=>{current=c.id;view='case';lastKey='';refresh()}},
+    el('div',{},'#'+c.id+' '+c.subject),el('div',{class:'muted'},c.account+' · '+c.status+(c.busy?' · agent working…':'')),
+    ...[c.priority,c.queue].filter(Boolean).map(x=>el('span',{class:'tag'},x)),
+    c.due_at&&el('span',{class:'tag'+(c.due_at-Date.now()/1000<3600?' warn':'')},due(c.due_at)),
+    c.needs_human&&el('span',{class:'tag warn'},'needs human'))));
+  if(view!=='case'||!current)return;
+  const d=await api('/api/cases/'+current);
+  // Redraw only when something changed, and never while the rep is typing.
+  const key=JSON.stringify([d.case,d.busy,d.suggestions.map(s=>s.id),d.emails.length,d.notifications.length]);
+  const active=document.activeElement;
+  if(key===lastKey||(lastKey&&active&&['TEXTAREA','INPUT','SELECT'].includes(active.tagName)))return;
+  lastKey=key;draw(d)}
+
+function draw(d){
+  const c=d.case,a=d.account,base='/api/cases/'+c.id;
+  const set=(field,value)=>act(base+'/field',{field,value});
+  const field=(label,name,values)=>el('label',{},label+' ',select(values,c[name],v=>set(name,v)),c.ai_fields.includes(name)&&el('span',{class:'tag ai'},'set by AI'));
+  const summary=el('textarea',{rows:7},c.summary);
+  const email=el('textarea',{rows:4,placeholder:'Paste or type an email from the customer'});
+  const notes=el('input',{class:'wide',placeholder:'Closing notes',value:c.closing_notes||''});
+  const code=select(opts.codes,c.resolution_code||'Fixed'),ok=el('input',{type:'checkbox'});
+  $('#case').replaceChildren(
+    el('h2',{},'#'+c.id+' '+c.subject),
+    el('div',{class:'muted'},`${a.name} · ${a.contact_name} · ${a.tier} · ${a.plan} (${a.sla_hours}h) · ${a.language}${a.vip?' · VIP':''} · ${c.product}`),
+    c.needs_human&&el('div',{class:'card'},el('span',{class:'tag warn'},'Needs human'),' '+c.needs_human),
+    el('div',{class:'card'},el('div',{class:'row'},field('Category','category',opts.categories),field('Priority','priority',opts.priorities)),
+      el('div',{class:'row'},field('Queue','queue',opts.queues),el('span',{},'Sentiment: '+(c.sentiment||'–')+' · '+c.status+' '+due(c.due_at)))),
+    el('h3',{},'Rolling case summary'),el('div',{class:'card'},summary,el('button',{onclick:()=>set('summary',summary.value)},'Save correction')),
+    el('h3',{},'Conversation'),el('div',{class:'card'},el('b',{},'Case description'),el('pre',{},c.description)),
+    ...d.emails.map(m=>el('div',{class:'card'},el('b',{},m.direction==='in'?m.sender:'Rep reply (sent)'),el('pre',{},m.body))),
+    el('div',{class:'card'},el('b',{},'Simulate inbound email'),email,el('button',{onclick:()=>email.value.trim()&&act(base+'/email',{body:email.value})},'Receive email')),
+    el('h3',{},'Close case'),el('div',{class:'card'},notes,el('div',{class:'row'},code,el('label',{},ok,' customer confirmed the fix'),
+      el('button',{onclick:()=>act(base+'/close',{resolution_code:code.value,notes:notes.value,customer_confirmed:ok.checked})},'Close'))));
+
+  const q=el('input',{class:'wide',placeholder:'e.g. Can you summarize this case?'}),answer=el('pre',{},answers[c.id]||'');
+  const say=t=>{answers[c.id]=t;answer.textContent=t;const live=document.getElementById('answer-'+c.id);if(live)live.textContent=t};
+  answer.id='answer-'+c.id;
+  const ask=async()=>{if(!q.value.trim())return;say('Thinking…');
+    try{const r=await api(base+'/assist',{question:q.value});say(r.answer+(r.tools.length?'\n\n⚙ '+r.tools.join(', '):''))}catch(e){say(e.message)}};
+  $('#panel').replaceChildren(
+    el('h3',{},'Agent assist'+(d.busy?' · working…':'')),
+    ...d.suggestions.map(s=>suggestion(s)),
+    el('div',{class:'card'},el('button',{onclick:()=>act(base+'/draft',{})},'Draft a reply')),
+    el('div',{class:'card'},q,el('button',{onclick:ask},'Ask'),answer),
+    el('h3',{},'Alerts'),...d.notifications.map(n=>el('div',{class:'card'},el('b',{},n.user),': '+n.message)),
+    el('h3',{},'AI action log'),el('table',{},...d.log.map(l=>el('tr',{},el('td',{},l.actor),el('td',{},l.field),
+      el('td',{},l.field==='summary'?'updated':(l.old_value||'∅')+' → '+l.new_value),el('td',{},l.confidence==null?'':l.confidence.toFixed(2))))),
+    el('h3',{},'Model calls'),el('table',{},...d.traces.map(t=>el('tr',{},el('td',{},t.job),el('td',{},(t.ms/1000).toFixed(1)+'s'),el('td',{},`${t.prompt_tokens??'–'} in / ${t.output_tokens??'–'} out`),el('td',{},t.ok?'ok':'failed')))))}
+
+function suggestion(s){
+  const p=s.payload,url='/api/suggestions/'+s.id;
+  const btn=(label,action,value,cls)=>el('button',{class:cls,onclick:()=>act(url,{action,value:value&&value()})},label);
+  const card=(title,body,...buttons)=>el('div',{class:'card'},el('b',{},title),s.confidence!=null&&s.kind!=='fix'&&el('span',{class:'muted'},' confidence '+s.confidence.toFixed(2)),body,el('div',{class:'row'},...buttons));
+  if(s.kind==='draft'){const t=el('textarea',{rows:10},p.text);
+    return card('Draft reply',el('div',{},t,...p.issues.map(i=>el('div',{class:'tag warn'},i))),
+      el('button',{class:'go',onclick:()=>act(url,t.value===p.text?{action:'accept'}:{action:'edit',value:{text:t.value}})},'Send'),btn('Reject','reject'))}
+  if(s.kind==='closing'){const t=el('textarea',{rows:4},p.notes),k=select(opts.codes,p.resolution_code);
+    return card('Closing notes',el('div',{},t,k),el('button',{class:'go',onclick:()=>act(url,t.value===p.notes&&k.value===p.resolution_code?{action:'accept'}:{action:'edit',value:{notes:t.value,resolution_code:k.value}})},'Approve and close'),btn('Reject','reject'))}
+  if(s.kind==='triage'){const k=select(opts.categories,p.category),pr=select(opts.priorities,p.priority),qu=select(opts.queues,p.queue);
+    return card('Triage suggestion',el('div',{class:'row'},k,pr,qu,el('span',{},p.sentiment)),btn('Accept','accept',null,'go'),btn('Save edit','edit',()=>({category:k.value,priority:pr.value,queue:qu.value})),btn('Reject','reject'))}
+  if(s.kind==='critical')return card('Set priority to Critical?',el('div',{},'Only a human can set Critical.'),btn('Confirm Critical','accept',null,'go'),btn('Reject','reject'));
+  return card('Similar solved cases',el('div',{},...p.matches.map(m=>el('pre',{},`${m.ref} (match ${m.score})\n${m.problem}\nFix: ${m.resolution}`))),btn('Helpful','accept'),btn('Not helpful','reject'))}
+
+$('#newBtn').onclick=()=>{view='new';
+  const acc=el('select',{},...opts.accounts.map(a=>el('option',{value:a.id},a.name+' ('+a.tier+')'))),
+    subject=el('input',{class:'wide',placeholder:'Subject'}),product=el('input',{class:'wide',placeholder:'Product',value:'AcmeHub'}),
+    desc=el('textarea',{rows:8,placeholder:'Description'});
+  $('#panel').replaceChildren();
+  $('#case').replaceChildren(el('h2',{},'New case'),acc,subject,product,desc,el('button',{class:'go',onclick:async()=>{
+    try{const r=await api('/api/cases',{account_id:acc.value,subject:subject.value,product:product.value,description:desc.value});current=r.id;view='case';lastKey='';refresh()}catch(e){alert(e.message)}}},'Create'))};
+$('#metricsBtn').onclick=async()=>{view='metrics';const m=await api('/api/metrics');$('#panel').replaceChildren();
+  $('#case').replaceChildren(el('h2',{},'Metrics'),el('table',{},...Object.entries(m).map(([k,v])=>el('tr',{},el('td',{},k),el('td',{},String(v))))))};
+(async()=>{opts=await api('/api/options');$('#mode').textContent=opts.mode+' mode · '+opts.model;refresh();setInterval(refresh,3000)})();
+</script></body></html>
